@@ -6,7 +6,7 @@
   "height": 1008,
   "scenes": [
     {
-      "file": "scenes/01-intro.ts",
+      "file": "scenes/01-og-card.ts",
       "durationInFrames": 150
     }
   ],
