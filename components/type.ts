@@ -1,25 +1,22 @@
 import * as THREE from "three";
 import type { FontFile } from "@genmotion/three-engine";
 import interUrl from "../assets/inter-var.woff2";
-import nunitoUrl from "../assets/nunito-var.woff2";
+import comicReliefUrl from "../assets/ComicRelief-Regular.woff2";
 
 /**
- * The two faces this card needs.
+ * The faces this card needs.
  *
- * The capture machine has almost no fonts installed, so both are shipped in
- * `assets/` and loaded through `withFonts`, which registers the load on the
+ * The capture machine has almost no fonts installed, so all of them ship in
+ * `assets/` and load through `withFonts`, which registers the load on the
  * frame barrier and only then builds the scene — otherwise the first frames
  * ship type drawn in a fallback face.
  *
- * - **Nunito** sets the thought bubble. Its rounded geometric forms and
- *   double-storey `a` match the reference's own line ("Read. Write. Share!"),
- *   measured against six candidates by ink overlap; see VIDEO.md.
- * - **Inter** sets the browser chrome's URL. That is deliberately the house
- *   face: it reads as "a browser", which is the whole job of that line.
+ * - **Comic Relief Regular** sets the thought bubble, the user's own pick.
+ * - **Inter** is kept for any UI-grade type the card ever needs.
  */
 export const FONTS: FontFile[] = [
   { family: "Inter", url: interUrl },
-  { family: "Nunito", url: nunitoUrl, weight: "200 1000" },
+  { family: "Comic Relief", url: comicReliefUrl },
 ];
 
 export interface LabelOptions {
@@ -65,7 +62,7 @@ export function label(text: string, options: LabelOptions): Label {
   const {
     size,
     weight = 500,
-    family = "Nunito",
+    family = "Comic Relief",
     colour,
     tracking = 0,
     resolution = 2,
@@ -104,15 +101,42 @@ export function label(text: string, options: LabelOptions): Label {
   g.textBaseline = "middle";
   g.fillText(text, width / 2, height / 2);
 
-  const texture = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
+  // Crop to the ink and centre the plane on THAT.
+  //
+  // `textBaseline = "middle"` centres on the em box, which is not the middle
+  // of the letters: it sits the caps a few pixels off centre, and by a
+  // different amount in every face. Measuring the drawn ink and cropping to it
+  // makes the mesh's centre the ink's centre, whatever font is loaded — which
+  // is what lets a line be positioned by its cap height and stay there.
+  const pixels = g.getImageData(0, 0, width, height).data;
+  let minX = width, maxX = -1, minY = height, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (pixels[(y * width + x) * 4 + 3] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) {
+    minX = 0; maxX = width - 1; minY = 0; maxY = height - 1;
+  }
+  const inkW = maxX - minX + 1;
+  const inkH = maxY - minY + 1;
+  const cropped = new OffscreenCanvas(inkW, inkH);
+  cropped.getContext("2d")!.drawImage(canvas, -minX, -minY);
+
+  const texture = new THREE.CanvasTexture(cropped as unknown as HTMLCanvasElement);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
 
-  const w = width / resolution;
-  const h = height / resolution;
+  const w = inkW / resolution;
+  const h = inkH / resolution;
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(w, h),
     new THREE.MeshBasicMaterial({

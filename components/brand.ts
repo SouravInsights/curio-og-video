@@ -3,9 +3,9 @@
  *
  * Every number here was measured off `curio-og-image.png` (the 1200x630
  * reference the layout is matched to) and is quoted in *reference pixels*.
- * Nothing in this file is a guess about the brand: the greens are the mascot
- * file's own hexes, the chrome greys are sampled from the reference, and the
- * bubble outline is traced from the reference's own bubble.
+ * Nothing is a guess about the brand: the greens are the mascot file's own
+ * hexes, the chrome greys are sampled from the reference, and the cloud's
+ * geometry is the reference's own bubble rebuilt as overlapping ellipses.
  *
  * The reference image is never used as an asset — it is a measurement source
  * only. The video rebuilds all of it.
@@ -19,10 +19,6 @@ export const EYE = "#21201c";
 export const COLOURS = {
   /** The sky plate's own fallback, only seen if `background.png` fails to land. */
   skyFallback: "#7fb9e4",
-  windowFill: "#ffffff",
-  chromeBar: "#ffffff",
-  chromeHairline: "rgba(0,0,0,0.07)",
-  urlPill: "#f2f2f2",
   urlText: "#5f5f5f",
   icon: "#9e9e9e",
   trafficRed: "#ee6a5f",
@@ -30,17 +26,27 @@ export const COLOURS = {
   trafficGreen: "#61c454",
   /** The bubble's own type colour — the reference's near-black. */
   bubbleInk: "#1c1c1e",
-  bubbleFill: "#ffffff",
+  /** The bubble's own fill — the reference's cloud is (255,253,248), not pure white. */
+  bubbleFill: "#fffdf8",
 } as const;
 
-/** The browser window: measured x 82..1117, top 244, chrome bar 38 tall. */
+/**
+ * The browser window, measured off the reference: x 82..1117, top 244, chrome
+ * bar 38 tall, top corners rounded ~8.
+ *
+ * What fills it is `curio-ui-shot.png` — the user's own screenshot of the whole
+ * window, chrome and all — so nothing about the window is redrawn. The
+ * screenshot's own proportions match the reference's window (its chrome bar is
+ * 3.80% of its width against the reference's 3.67%), so scaling it to the
+ * reference's width lands its chrome on the reference's chrome.
+ */
 export const WINDOW = {
   x0: 82,
-  x1: 1118,
   top: 244,
-  chromeH: 38,
-  /** The reference's top corners are barely rounded — about 8 reference px. */
-  radius: 8,
+  /** Displayed width, in reference px — the reference's own window width. */
+  width: 1036,
+  /** `curio-ui-shot.png`'s pixel size. */
+  shot: { width: 2920, height: 1937 },
 } as const;
 
 /**
@@ -69,81 +75,96 @@ export const MASCOT = {
   glint: { size: 17, atX: 0.3, atY: 0.29 },
 } as const;
 
-/** The thought bubble, measured from the reference. */
+/**
+ * The thought bubble.
+ *
+ * The cloud is eight overlapping ellipses, in reference px with y *down*.
+ * That is what the reference is: reading its silhouette row by row, the top
+ * edge resolves into separate arcs at y=67 and again at y=79 — the notches
+ * between the lobes are places where two ellipses simply have not met yet.
+ * Fitting ellipses to the reference's mask reproduces it at IoU 0.977, with
+ * the notches falling out of the geometry instead of being carved into a
+ * traced outline. (A traced outline was the first attempt and it is the wrong
+ * tool: 400 points of staircase, and the lobes flatten out under any smoothing
+ * strong enough to hide the facets.)
+ */
 export const BUBBLE = {
-  /** Reference point the outline below is centred on. */
+  /** Reference point the geometry below is centred on. */
   centreX: 598,
   centreY: 106.5,
   /** The line's centre and cap height, in reference px. */
   textCentre: { x: 599, y: 106 },
   textCapHeight: 21,
   /**
-   * The width the line is solved to, in reference px.
-   *
-   * The reference's own line measures 245 px inside a 317 px cloud — 37 px of
-   * clear space either side. Matching that proportion is what keeps the type
-   * off the cloud's edge.
+   * The width the line is solved to, in reference px. The reference's own line
+   * measures 245 px inside a 317 px cloud — 37 px of clear space either side.
    */
   textWidth: 245,
   /**
-   * Tail circles, in the same local space as `outline` (origin at the bubble's
-   * centre, y up), radii in reference px. Listed bottom-up: the smallest sits
-   * nearest the mascot's head, which is also the order they pop in.
+   * The cloud, as ellipses: `[cx, cy, rx, ry]`, y down. Symmetric about the
+   * bubble's centre — the fit's own asymmetry bought no accuracy (IoU 0.9772
+   * either way) and a cloud drawn by hand in Figma would have been mirrored.
+   *
+   * The two widest are the rounded ends, the two at y 99.9 are the outer lobes,
+   * the two at y 85.4 the inner ones, the one at y 82.7 the crown, and the one
+   * at y 121.9 is the body every lobe sits on.
+   */
+  cloud: [
+    [598.0, 82.7, 42.4, 20.3],
+    [598.0, 121.9, 94.2, 31.1],
+    [535.5, 85.4, 38.6, 19.1],
+    [660.5, 85.4, 38.6, 19.1],
+    [482.0, 99.9, 36.6, 20.3],
+    [714.0, 99.9, 36.6, 20.3],
+    [481.5, 108.2, 42.4, 29.2],
+    [714.5, 108.2, 42.4, 29.2],
+  ] as ReadonlyArray<readonly [number, number, number, number]>,
+  /**
+   * The canvas the cloud is rasterised into, in reference px. Slightly larger
+   * than the cloud's own 440..756 x 62..151 so no ellipse is clipped.
+   */
+  canvas: { x: 434, y: 56, width: 328, height: 100 },
+  /**
+   * Tail circles, in reference px with y down: the smallest sits nearest the
+   * mascot's head, which is also the order they pop in.
    */
   tails: [
-    { x: -10.5, y: -79, r: 3.5 },
-    { x: -7, y: -66, r: 6.5 },
-    { x: -1, y: -48, r: 10.5 },
-  ],
-  /**
-   * The cloud outline, traced from the reference's own bubble and lightly
-   * smoothed (3 passes of a 3-point circular average) so the lobes read as one
-   * drawn shape rather than a staircase. Local space: origin at the outline's
-   * bounding-box centre, y up, units in reference px. 180 points.
-   */
-  outline: [
-    [-4.3, 43.9], [-11.1, 43.4], [-17.2, 42.5], [-25.5, 41.5], [-39.8, 40.5], [-57.6, 39.5], [-72, 38.5], [-79.7, 37.5],
-    [-83.5, 36.5], [-86.2, 35.5], [-88.5, 34.5], [-90.5, 33.5], [-92.2, 32.5], [-93.8, 31.5], [-95.7, 30.5], [-99.6, 29.5],
-    [-107.5, 28.5], [-118.1, 27.5], [-127.3, 26.5], [-133, 25.5], [-136.4, 24.5], [-138.8, 23.5], [-140.9, 22.5], [-142.6, 21.5],
-    [-144.2, 20.5], [-145.6, 19.5], [-146.9, 18.5], [-148, 17.5], [-149, 16.5], [-150, 15.5], [-151, 14.5], [-152, 13.5],
-    [-152.9, 12.5], [-153.6, 11.5], [-154.2, 10.5], [-154.8, 9.5], [-155.2, 8.5], [-155.8, 7.5], [-156.2, 6.5], [-156.6, 5.5],
-    [-156.9, 4.5], [-157, 3.5], [-157, 2.5], [-157.1, 1.5], [-157.3, 0.5], [-157.6, -0.5], [-157.8, -1.5], [-157.6, -2.5],
-    [-157.3, -3.5], [-157.1, -4.5], [-157, -5.5], [-156.9, -6.5], [-156.7, -7.5], [-156.3, -8.5], [-156, -9.5], [-155.7, -10.5],
-    [-155.2, -11.5], [-154.7, -12.5], [-154, -13.5], [-153.3, -14.5], [-152.7, -15.5], [-151.9, -16.5], [-151, -17.5], [-150, -18.5],
-    [-148.9, -19.5], [-147.7, -20.5], [-146.3, -21.5], [-145, -22.5], [-143.5, -23.5], [-141.9, -24.5], [-139.9, -25.5], [-137.5, -26.5],
-    [-134.7, -27.5], [-130.5, -28.5], [-122.4, -29.5], [-108.3, -30.5], [-91.8, -31.5], [-79.9, -32.5], [-74.6, -33.5], [-72.6, -34.5],
-    [-71.2, -35.5], [-69.6, -36.5], [-67.9, -37.5], [-66, -38.5], [-63.9, -39.5], [-61.4, -40.5], [-58.3, -41.5], [-52.9, -42.5],
-    [-39.8, -43.4], [-14.5, -43.9], [17.5, -43.9], [42.8, -43.4], [55.9, -42.5], [61.3, -41.5], [64.4, -40.5], [66.9, -39.5],
-    [69, -38.5], [70.9, -37.5], [72.6, -36.5], [74.2, -35.5], [75.6, -34.5], [77.5, -33.5], [82.7, -32.5], [94.1, -31.5],
-    [110, -30.5], [123.6, -29.5], [131.5, -28.5], [135.4, -27.5], [137.9, -26.5], [140, -25.5], [141.9, -24.5], [143.6, -23.5],
-    [145.2, -22.5], [146.6, -21.5], [147.9, -20.5], [149, -19.5], [150, -18.5], [151, -17.5], [152, -16.5], [152.9, -15.5],
-    [153.6, -14.5], [154.2, -13.5], [154.8, -12.5], [155.2, -11.5], [155.8, -10.5], [156.2, -9.5], [156.6, -8.5], [156.9, -7.5],
-    [157.1, -6.5], [157.3, -5.5], [157.7, -4.5], [157.9, -3.5], [158, -2.5], [158, -1.5], [158, -0.5], [158, 0.5],
-    [157.9, 1.5], [157.7, 2.5], [157.3, 3.5], [157, 4.5], [156.7, 5.5], [156.3, 6.5], [156, 7.5], [155.7, 8.5],
-    [155.2, 9.5], [154.6, 10.5], [153.9, 11.5], [153.1, 12.5], [152.3, 13.5], [151.7, 14.5], [150.9, 15.5], [149.9, 16.5],
-    [148.7, 17.5], [147.3, 18.5], [146, 19.5], [144.5, 20.5], [142.9, 21.5], [141, 22.5], [138.9, 23.5], [136.5, 24.5],
-    [133.3, 25.5], [127.6, 26.5], [118.3, 27.5], [107.6, 28.5], [99.7, 29.5], [95.6, 30.5], [93.6, 31.5], [91.9, 32.5],
-    [90, 33.5], [88, 34.5], [85.9, 35.5], [83.4, 36.5], [79.6, 37.5], [71.6, 38.5], [57, 39.5], [39, 40.5],
-    [24.8, 41.5], [16.5, 42.5], [10.4, 43.4], [3.4, 43.9],
-  ] as ReadonlyArray<readonly [number, number]>,
+    { x: 587.5, y: 185.5, r: 3.5 },
+    { x: 591.0, y: 172.5, r: 6.5 },
+    { x: 597.0, y: 154.5, r: 10.5 },
+  ] as ReadonlyArray<{ x: number; y: number; r: number }>,
 } as const;
 
 /**
- * The clouds' placement and drift, in reference px.
+ * The two clouds, placed where they sit in the user's Figma frame
+ * (3379.05 x 1774 — the same frame as `background.png`), and sized at the
+ * size of the file, scaled by the Figma height.
  *
- * The reference image's sky is a different plate from `background.png`, so the
- * clouds cannot be matched to it pixel for pixel; they are composed against
- * the plate that is actually used. What is matched is their role: two soft
- * masses in the upper half, behind everything, never crossing the mascot's
- * silhouette at its centre.
+ * `cloud-1` needed one repair. In the file its ink runs to x = 0 with an alpha
+ * of 120 and stops — the cloud is cut off by the image's own left edge, which
+ * is invisible in the Figma frame because the node sits at x = -75. A drifting
+ * cloud cannot rely on that: as it enters from the right its leading edge is
+ * exactly that cut, and a 47%-alpha step in one pixel reads as a seam. So
+ * `cloud-1-full.png` is the same cloud with 90 px mirrored onto its left and
+ * the alpha ramped to zero across them — the fade the original was clipped
+ * mid-way through. That is why its rect starts 90 px further left.
  *
- * Drift is a sine with the film's own length as its period, so the loop point
- * lands where it started and the clouds never jump.
+ * `copies` is the conveyor. A cloud that drifts left and loops cannot simply
+ * wrap, because the wrap is a visible jump; with `n` copies spread evenly
+ * around one cycle, each travels one cycle/n per loop and the pattern lands
+ * exactly where it started. It is also what sets the speed:
+ * `speed = (frameWidth + cloudWidth) / (copies * loopSeconds)`. One copy each
+ * keeps the sky as sparse as the Figma frame has it; more copies would slow
+ * the drift but would also put cloud behind the thought bubble.
  */
-export const CLOUDS = [
-  { x: 148, y: 58, width: 560, drift: 20, phase: 0 },
-  { x: 1188, y: 104, width: 700, drift: 15, phase: 2.1 },
-] as const;
+export const CLOUDS = {
+  /** The Figma frame these rects are measured in. */
+  frame: { width: 3379.05, height: 1774 },
+  items: [
+    { x: -165, y: 317, width: 1543, height: 542, copies: 1 },
+    { x: 2090, y: 51, width: 1262, height: 1006, copies: 1 },
+  ] as ReadonlyArray<{ x: number; y: number; width: number; height: number; copies: number }>,
+} as const;
 
-/** The wordmark line in the bubble. */
+/** The line in the bubble. */
 export const TAGLINE = "Read. Retain. Share!";

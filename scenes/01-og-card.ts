@@ -4,83 +4,72 @@ import type { ThreeSceneContext, ThreeSceneUpdate } from "@genmotion/three-engin
 
 import { CLOUDS, COLOURS, WINDOW } from "../components/brand";
 import { makeStage } from "../components/stage";
-import { colourTexture, footage, picture } from "../components/media";
+import { colourTexture, picture } from "../components/media";
 import { buildMascot } from "../components/mascot";
 import { buildBubble } from "../components/bubble";
-import { buildChrome } from "../components/chrome";
 import { FONTS } from "../components/type";
 
 import skyUrl from "../assets/background.png";
-import cloud1Url from "../assets/cloud-1.png";
+import cloud1Url from "../assets/cloud-1-full.png";
 import cloud2Url from "../assets/cloud-2.png";
-import demoUrl from "../assets/curio-demo.webm";
-
-/**
- * The demo recording, as encoded into `assets/curio-demo.webm`: the top 1000
- * rows of the 2880x1800 capture, scaled to 1658x576 at the project's 30 fps.
- * The crop is the part of the app the window actually shows — the window is
- * wider than it is tall and its bottom runs off the frame, so the recording's
- * lower half would never be seen.
- */
-const VIDEO = { width: 1658, height: 576, sourceCrop: 1000, sourceWidth: 2880 } as const;
+import uiShotUrl from "../assets/curio-ui-shot.png";
 
 /** How far the mascot drops to hide behind the window, in composition px. */
 const DUCK = 170;
 
 /**
- * How much of the recording the window plays, in seconds.
- *
- * The capture is static for its first 4.4 s — measured frame to frame, its
- * mean luminance changes by 0.00–0.10 of a level — and starts scrolling at
- * 4.5 s. Playing into that scroll would leave the card cutting back to the top
- * of the article on every loop; stopping short of it makes the loop seamless
- * while costing nothing, because the frames either side are the same picture.
- */
-const VIDEO_PLAYED = 4.4;
-
-/**
- * The beat sheet, in frames at 30 fps. 150 frames = 5 s.
+ * The beat sheet, in frames at 30 fps. 300 frames = 10 s.
  *
  * The shape is a loop: the mascot is down at frame 0 and down again at the
- * last frame, so the cut back to the start is invisible.
+ * last frame, so the cut back to the start is invisible. The line is up for
+ * nearly six seconds of the ten — a link-preview card is a billboard, and the
+ * billboard's message should be readable most of the time it is on screen.
+ *
+ * The length is not free. A cloud that drifts left and loops has to travel a
+ * whole cycle — the frame plus its own width — in the time the card runs, so
+ * the card's length is what sets the drift speed. At ten seconds and two
+ * copies that is ~135 px/s, which reads as a slow sky. Halving the card would
+ * double it into a timelapse; one copy instead of two would do the same.
  */
 const BEAT = {
-  rise: [2, 12],
+  rise: [3, 15],
   blink: [
-    [16, 23],
-    [68, 75],
-    [96, 103],
+    [20, 27],
+    [100, 107],
+    [160, 167],
+    [215, 222],
   ],
-  /** The three tail circles, smallest first, each 7 frames with a 5-frame stagger. */
-  tailIn: [24, 29, 34],
-  tailInLength: 7,
-  cloudIn: [38, 50],
-  copyIn: [46, 56],
-  copyOut: [116, 124],
-  cloudOut: [122, 130],
+  /** The three tail circles, smallest first, each 8 frames with a 5-frame stagger. */
+  tailIn: [28, 33, 38],
+  tailInLength: 8,
+  cloudIn: [44, 58],
+  copyIn: [52, 64],
+  copyOut: [240, 252],
+  cloudOut: [248, 258],
   /**
    * The exit runs the other way: the largest circle goes first, so the tail
    * retracts into the mascot's head instead of leaving stray circles floating
-   * in the sky. Indexed against the tail list reversed.
+   * in the sky.
    */
-  tailOut: [126, 131, 136],
-  tailOutLength: 7,
-  duck: [136, 148],
+  tailOut: [252, 258, 264],
+  tailOutLength: 8,
+  duck: [264, 280],
 } as const;
 
 export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
-  // The two faces have to be there before anything is drawn: the capture
-  // machine ships almost no fonts, and type rasterised in a fallback face is
-  // the one mistake you cannot see until the export.
+  // The face has to be there before anything is drawn: the capture machine
+  // ships almost no fonts, and type rasterised in a fallback face is the one
+  // mistake you cannot see until the export.
   return withFonts(ctx, FONTS, () => {
     const { scene, width, height, fps, durationInFrames: D } = ctx;
     const stage = makeStage(ctx);
     const u = stage.u;
+    const loop = D / fps;
 
     // Nothing in this card is lit — it is a 2D composition — so there is no
-    // light rig and every material is unlit. The pipeline is left at its
-    // default; every material opts out of tone mapping individually, which is
-    // what keeps the sky, the greens and the chrome on their exact hexes.
+    // light rig and every material is unlit. Every material also opts out of
+    // tone mapping, which is what keeps the sky, the greens and the window on
+    // their exact hexes.
     scene.background = new THREE.Color(COLOURS.skyFallback);
 
     // --- the sky -------------------------------------------------------------
@@ -93,21 +82,29 @@ export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
     sky.userData.pickable = false;
 
     // --- the clouds ----------------------------------------------------------
-    // Drift is a sine whose period is the film's own length, so the loop point
-    // lands exactly where it started and the clouds never jump.
+    // Placed at the rects they occupy in the user's own Figma frame, then run
+    // on a conveyor: a cloud that drifts left cannot simply wrap, because the
+    // wrap is a visible jump, so `copies` of it are spread evenly around one
+    // cycle and each travels one cycle/copies per loop. That makes the pattern
+    // land exactly where it started — and it is what sets the speed, which is
+    // why there is more than one copy of each.
+    const figma = width / CLOUDS.frame.width;
     const cloudTextures = [colourTexture(ctx, cloud1Url), colourTexture(ctx, cloud2Url)];
-    const cloudAspect = [
-      { w: 1444, h: 501 },
-      { w: 1249, h: 969 },
-    ];
-    const clouds = CLOUDS.map((spec, index) => {
-      const widthPx = u(spec.width);
-      const heightPx = widthPx * (cloudAspect[index].h / cloudAspect[index].w);
-      const mesh = picture(cloudTextures[index], widthPx, heightPx, `cloud-${index + 1}`);
-      mesh.position.set(stage.x(spec.x), stage.y(spec.y), -8 + index * 0.1);
-      mesh.renderOrder = 1 + index;
-      mesh.userData.pickable = false;
-      return mesh;
+    const clouds = CLOUDS.items.flatMap((item, layer) => {
+      const w = item.width * figma;
+      const h = item.height * figma;
+      const cycle = width + w;
+      // So that copy 0 sits exactly on the Figma rect at frame 0.
+      const phase = (width - item.x * figma) / cycle;
+      const centreY = height / 2 - (item.y * figma + h / 2);
+      return Array.from({ length: item.copies }, (_, copy) => {
+        const mesh = picture(cloudTextures[layer], w, h, `cloud-${layer + 1}-${copy + 1}`);
+        mesh.position.set(0, centreY, -8 + layer * 0.1);
+        mesh.renderOrder = 1 + layer;
+        mesh.userData.pickable = false;
+        mesh.userData.drift = { cycle, phase, copy, copies: item.copies, half: w / 2 };
+        return mesh;
+      });
     });
 
     // --- the mascot ----------------------------------------------------------
@@ -117,32 +114,30 @@ export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
     // --- the thought bubble --------------------------------------------------
     const bubble = buildBubble(stage);
 
-    // --- the window: the recording, then the chrome over it ------------------
-    const innerWidthPx = (WINDOW.x1 - WINDOW.x0) * u(1);
-    const contentTop = WINDOW.top + WINDOW.chromeH;
-    const clip = footage(ctx, demoUrl, [VIDEO.width, VIDEO.height]);
-    const screen = new THREE.Mesh(
-      new THREE.PlaneGeometry(
-        innerWidthPx,
-        innerWidthPx * (VIDEO.sourceCrop / VIDEO.sourceWidth),
-      ),
-      new THREE.MeshBasicMaterial({ map: clip.texture, toneMapped: false }),
+    // --- the window ----------------------------------------------------------
+    // The user's own screenshot of the whole window, chrome and all, scaled to
+    // the reference window's width and parked on the reference window's
+    // top-left corner. The frame cuts its bottom off, exactly as the reference
+    // does — so the window is a portion of a larger shot, not a crop of one.
+    const windowWidth = u(WINDOW.width);
+    const windowHeight = windowWidth * (WINDOW.shot.height / WINDOW.shot.width);
+    const windowMesh = picture(
+      colourTexture(ctx, uiShotUrl),
+      windowWidth,
+      windowHeight,
+      "curio-window",
     );
-    screen.name = "demo-recording";
-    screen.renderOrder = 6;
-    screen.position.set(
-      stage.x(WINDOW.x0) + innerWidthPx / 2,
-      stage.y(contentTop) - (innerWidthPx * (VIDEO.sourceCrop / VIDEO.sourceWidth)) / 2,
+    windowMesh.renderOrder = 8;
+    windowMesh.position.set(
+      stage.x(WINDOW.x0) + windowWidth / 2,
+      stage.y(WINDOW.top) - windowHeight / 2,
       0,
     );
 
-    const chrome = buildChrome(stage);
-
-    scene.add(sky, ...clouds, mascot.root, bubble.root, screen, chrome.mesh);
+    scene.add(sky, ...clouds, mascot.root, bubble.root, windowMesh);
 
     // --- per-frame -----------------------------------------------------------
-    const loop = D / fps;
-    const bobOmega = (Math.PI * 2 * 2) / loop; // two full bobs per loop
+    const bobOmega = (Math.PI * 2 * 3) / loop; // three full bobs per loop
     const blink = (frame: number, [start, end]: readonly [number, number]): number =>
       interpolate(
         frame,
@@ -151,10 +146,6 @@ export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
       );
 
     return ({ frame, time }) => {
-      // The recording is seeked, never played: the host asks for one frame at a
-      // time and the export has to match the preview exactly.
-      clip.seek(Math.min(time, VIDEO_PLAYED));
-
       // --- mascot: rise, bob, duck ------------------------------------------
       // `outBack` overshoots past 1, which is the pop: the creature comes up a
       // little too far and settles back onto the window's edge.
@@ -172,7 +163,6 @@ export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
       bubble.tails.forEach((tail, index) => {
         const start = BEAT.tailIn[index];
         const popIn = between(frame, start, start + BEAT.tailInLength, Easing.outBack);
-        // Reversed against the entrance, so the tail retracts toward the head.
         const outIndex = BEAT.tailIn.length - 1 - index;
         const outStart = BEAT.tailOut[outIndex];
         const popOut = between(frame, outStart, outStart + BEAT.tailOutLength, Easing.inCubic);
@@ -184,26 +174,28 @@ export default function buildScene(ctx: ThreeSceneContext): ThreeSceneUpdate {
       const cloudIn = between(frame, BEAT.cloudIn[0], BEAT.cloudIn[1], Easing.outBack);
       const cloudOut = between(frame, BEAT.cloudOut[0], BEAT.cloudOut[1], Easing.inCubic);
       // Grows out of the tail rather than from its own middle, which is what
-      // makes it read as the thought forming rather than a shape appearing.
-      bubble.bodyPivot.scale.setScalar((0.45 + 0.55 * cloudIn) * (1 - 0.4 * cloudOut));
-      bubble.bodyMaterial.opacity = Math.min(1, cloudIn * 1.3) * (1 - cloudOut);
+      // makes it read as the thought forming — and it grows from zero, so it is
+      // genuinely absent before its beat rather than sitting there small.
+      // Scale, never opacity: the cloud is eight overlapping ellipses, and
+      // partial alpha would compound at every overlap and show the lobes.
+      bubble.bodyPivot.scale.setScalar(cloudIn * (1 - cloudOut));
 
       const copyIn = between(frame, BEAT.copyIn[0], BEAT.copyIn[1], Easing.outCubic);
       const copyOut = between(frame, BEAT.copyOut[0], BEAT.copyOut[1], Easing.inCubic);
       bubble.textMaterial.opacity = copyIn * (1 - copyOut);
-      bubble.textPivot.position.y = u(BUBBLE_TEXT_RISE) * ((1 - copyIn) - copyOut);
+      bubble.textPivot.position.y = u(TEXT_RISE) * ((1 - copyIn) - copyOut);
 
-      // --- clouds -----------------------------------------------------------
-      clouds.forEach((cloud, index) => {
-        const spec = CLOUDS[index];
-        const phase = (time / loop) * Math.PI * 2 + spec.phase;
-        cloud.position.x = stage.x(spec.x) + u(spec.drift) * Math.sin(phase);
-        cloud.position.y =
-          stage.y(spec.y) + (index === 1 ? u(3) * Math.sin(phase + 1.2) : 0);
-      });
+      // --- clouds: the conveyor --------------------------------------------
+      // The plane's origin is its centre, so p = 0 puts the cloud just clear of
+      // the right edge and p = 1 puts it just clear of the left one.
+      for (const cloud of clouds) {
+        const { cycle, phase, copy, copies, half } = cloud.userData.drift;
+        const p = ((time / (copies * loop) + phase + copy / copies) % 1 + 1) % 1;
+        cloud.position.x = width + half - p * cycle;
+      }
     };
   });
 }
 
 /** How far the line lifts as it arrives, in reference px. */
-const BUBBLE_TEXT_RISE = 2.5;
+const TEXT_RISE = 2.5;

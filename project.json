@@ -7,7 +7,7 @@
   "scenes": [
     {
       "file": "scenes/01-og-card.ts",
-      "durationInFrames": 150
+      "durationInFrames": 300
     }
   ],
   "audio": []

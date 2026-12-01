@@ -7,7 +7,6 @@ export interface Bubble {
   root: THREE.Group;
   /** The cloud, pivoted at its own bottom-centre so it grows up out of the tail. */
   bodyPivot: THREE.Group;
-  bodyMaterial: THREE.MeshBasicMaterial;
   /** The tail circles, bottom-up — the order they pop in. */
   tails: THREE.Mesh[];
   /** One material per tail, so each can pop on its own beat. */
@@ -17,79 +16,88 @@ export interface Bubble {
 }
 
 /**
- * The thought bubble: the cloud outline, its three tail circles and the line.
+ * The thought bubble: the cloud, its three tail circles and the line.
  *
- * Every piece is its own node so the entrance can be staged rather than
- * scaled as one lump — the circles bubble up out of the mascot's head one at a
- * time, and only then does the cloud form above them, which is the order the
- * idea reads in.
+ * The cloud is eight overlapping ellipses — real geometry, not a raster. That
+ * matters: a rasterised cloud is only as sharp as the canvas behind it, and at
+ * DPR 2 the plane covers more device pixels than a 1x canvas has texels, so
+ * the lobes come out stepped. Ellipses are curves all the way to the
+ * framebuffer, so they stay smooth at any composition size.
  *
- * The outline is a traced polygon, not a union of circles: measured against
- * the reference, the cloud's lobes are a smooth drawn path, and a circle union
- * with a convincing silhouette could not be fitted to it.
+ * Overlap is free here because the fill is fully opaque: with `opacity: 1`
+ * every ellipse replaces what is under it, so eight of them composite to the
+ * same white as one. (Fading the cloud by opacity is what would break that —
+ * partial alpha compounds at every overlap and the lobes would show as
+ * brighter patches. So the cloud never fades: it arrives and leaves by scale,
+ * which is also the truer read — a thought that grows out of the tail and
+ * retracts into it.)
+ *
+ * The ellipses are only *visible* where they have not met. The notches between
+ * the lobes are the shape, not decoration.
  */
 export function buildBubble(stage: Stage): Bubble {
   const u = stage.u;
   const root = new THREE.Group();
   root.name = "thought-bubble";
   root.position.set(stage.x(BUBBLE.centreX), stage.y(BUBBLE.centreY), -2);
+  root.renderOrder = 6;
 
-  const bodyMaterial = new THREE.MeshBasicMaterial({
-    color: COLOURS.bubbleFill,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
+  const fill = () =>
+    new THREE.MeshBasicMaterial({
+      color: COLOURS.bubbleFill,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
 
-  const shape = new THREE.Shape();
-  BUBBLE.outline.forEach(([x, y], index) => {
-    const px = u(x);
-    const py = u(y);
-    if (index === 0) shape.moveTo(px, py);
-    else shape.lineTo(px, py);
-  });
-  shape.closePath();
-
-  const cloud = new THREE.Mesh(new THREE.ShapeGeometry(shape), bodyMaterial);
-  cloud.name = "bubble-cloud";
-
-  // Pivot at the cloud's bottom-centre (its local y = -43.9), so the entrance
-  // grows upward out of the tail instead of expanding from the middle.
-  const bottom = u(-43.9);
+  // Pivot at the cloud's bottom edge (reference y 151), so the entrance grows
+  // upward out of the tail instead of expanding from the middle.
   const bodyPivot = new THREE.Group();
   bodyPivot.name = "bubble-cloud-pivot";
-  bodyPivot.position.y = bottom;
-  cloud.position.y = -bottom;
+  bodyPivot.position.y = -u(151 - BUBBLE.centreY);
+
+  // One unit circle, reused by all eight; only the transform differs.
+  const unitCircle = new THREE.CircleGeometry(1, 96);
+  const cloudMaterial = fill();
+  const cloud = new THREE.Group();
+  cloud.name = "bubble-cloud";
+  BUBBLE.cloud.forEach(([ex, ey, rx, ry], index) => {
+    const mesh = new THREE.Mesh(unitCircle, cloudMaterial);
+    mesh.name = `bubble-lobe-${index + 1}`;
+    mesh.scale.set(u(rx), u(ry), 1);
+    mesh.position.set(
+      u(ex - BUBBLE.centreX),
+      -u(ey - BUBBLE.centreY) + u(151 - BUBBLE.centreY),
+      0,
+    );
+    cloud.add(mesh);
+  });
   bodyPivot.add(cloud);
 
+  // --- the tail -------------------------------------------------------------
   const tails = BUBBLE.tails.map((tail, index) => {
-    // Its own material: the three circles pop on separate beats, and the cloud
-    // fades on a fourth, so they cannot share one opacity.
-    const material = bodyMaterial.clone();
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(u(tail.r), 48), material);
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(u(tail.r), 64), fill());
     mesh.name = `bubble-tail-${index + 1}`;
-    mesh.position.set(u(tail.x), u(tail.y), 0);
+    mesh.position.set(u(tail.x - BUBBLE.centreX), -u(tail.y - BUBBLE.centreY), 0);
     return mesh;
   });
 
+  // --- the line -------------------------------------------------------------
+  // Comic Relief's cap height is 1554/2048 em; the width then wins, because
+  // the reference sets its own line at 77% of the cloud's width.
   const type = label(TAGLINE, {
-    // Reference cap height is 21 px, and Nunito's cap is ~0.71 em — but the
-    // width wins, because the reference sets its own line at 77% of the
-    // cloud's width and Nunito runs wider than that face did.
-    size: u(BUBBLE.textCapHeight) / 0.71,
+    size: u(BUBBLE.textCapHeight) / 0.7588,
     maxWidth: u(BUBBLE.textWidth),
-    tracking: -0.01,
-    weight: 700,
-    family: "Nunito",
+    weight: 400,
+    family: "Comic Relief",
     colour: COLOURS.bubbleInk,
   });
   const textPivot = new THREE.Group();
   textPivot.name = "bubble-copy";
-  // Reference (599, 106) relative to the bubble's centre, converted to y-up.
   textPivot.position.set(
     u(BUBBLE.textCentre.x - BUBBLE.centreX),
-    u(BUBBLE.centreY - BUBBLE.textCentre.y),
-    0,
+    -u(BUBBLE.textCentre.y - BUBBLE.centreY),
+    0.01,
   );
   textPivot.add(type.mesh);
 
@@ -97,7 +105,6 @@ export function buildBubble(stage: Stage): Bubble {
   return {
     root,
     bodyPivot,
-    bodyMaterial,
     tails,
     tailMaterials: tails.map((tail) => tail.material as THREE.MeshBasicMaterial),
     textMaterial: type.mesh.material as THREE.MeshBasicMaterial,
